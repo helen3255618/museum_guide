@@ -141,7 +141,8 @@ KIDS_VOICE = "Leda"
 STT_PROMPT = (
     "Transcribe the speech in this recording exactly as spoken, in the language "
     "it is spoken in. Do not translate, summarize or answer it. Output only the "
-    "transcript. If there is no speech, output nothing."
+    "transcript. If the speech is Chinese, write it in Simplified Chinese characters. "
+    "If there is no speech, output nothing."
 )
 
 def to_mp3(data: bytes) -> bytes:
@@ -759,7 +760,7 @@ st.markdown("""
 # ── Notice bar ───────────────────────────────────────────────
 st.markdown("""
 <div class="notice-bar">
-⚠️ &nbsp;AI responses may contain errors — always verify information independently.<br>
+⚠️ &nbsp;This guide uses AI and can make mistakes. Check important facts before relying on them.<br>
 🔒 &nbsp;Your questions and responses are collected anonymously (no personal data) for research purposes only.
 </div>
 """, unsafe_allow_html=True)
