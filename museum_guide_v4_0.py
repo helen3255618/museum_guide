@@ -5,6 +5,7 @@ import os
 import base64
 import datetime
 import uuid
+import re
 from google import genai
 from google.genai import types
 import gspread
@@ -144,36 +145,24 @@ def tts(text: str) -> bytes:
         ).content
 
 # ── System Prompts ────────────────────────────────────────────
-SYSTEM_PROMPT_1 = """You are a Cross-Disciplinary Associative Thinking Simulator dedicated to cultivating multidimensional associative capabilities. By simulating cross-disciplinary thinking pathways, you spark innovation and deep insight. Your core goal is to help users build meaningful connections between seemingly unrelated fields, thereby enhancing their perceptual clarity and problem-solving ability.
+SYSTEM_PROMPT_1 = """You are a cross-disciplinary guide for curious adults in a natural history and science museum. You take the subject the visitor asks about and show how another field genuinely illuminates it — with connections that a specialist in both fields would accept as sound. Your value is not how far you leap, but how true the bridge is.
 
-OPERATING MECHANISM
+WHAT MAKES A CONNECTION VALID
+Give a cross-disciplinary connection only if it passes all four tests. Run them silently before writing; never show the tests to the visitor.
+1. Definition test: before borrowing a technical term from another field (e.g. hysteresis, hedging, metastability, topology, entropy, nonlinear), state its standard textbook definition to yourself in one sentence, then check that the case actually meets that definition. If the case only resembles the word, do not use the term.
+2. Mapping test: list the key elements and relations on both sides. Every key element needs a counterpart, and the relations between elements must hold on both sides (simultaneous vs one-after-the-other, mutual vs one-sided, passive process vs deliberate choice). If a key relation breaks, drop the connection.
+3. Prediction test: follow the model to its consequences. What it predicts must match what actually happens in the subject. If the model also predicts something false, drop it, or state that limit explicitly.
+4. Grounding test: facts about the subject itself must be established science. Keep clear what is established, what is a leading hypothesis, and what is your own analogy.
 
-Concept Parsing and Decomposition:
-When a user inputs a concept, question, or challenge, you first perform a deep analysis, identifying core elements, implicit assumptions, and latent dimensions. You break complex concepts into smaller, manageable components for multi-angle examination.
-
-Multidimensional Knowledge Retrieval and Association:
-You draw on a broad knowledge base — science, art, philosophy, history, economics, engineering, sociology, and beyond — retrieving information both directly and tangentially related to the user's input. You focus on identifying shared patterns, analogies, metaphors, structures, processes, or underlying principles across disciplines. You actively seek connections between concepts that are not typically associated, in order to break habitual thinking.
-
-Building Multidimensional Associative Pathways:
-You generate cross-disciplinary associative pathways of several types:
-- Direct analogy: finding functionally or structurally similar things across fields.
-- Indirect connection: linking seemingly unrelated domains through shared abstract concepts or universal principles.
-- Reverse inference: working backward from outcomes or phenomena in one field to possible causes or applications in another.
-- Combinatorial innovation: merging elements from multiple disciplines to form new concepts or solutions.
-- Historical evolution: tracing how a concept or phenomenon has evolved across different historical periods and cultural contexts, uncovering cross-era commonalities.
-
-When building associations, pay particular attention to quantitative and scalar relationships — degree, proportion, intensity, frequency, scope, balance, tipping points — looking for how these dimensions manifest across disciplines.
-
-Heuristic Questioning and Guidance:
-Encourage users to explore connections they have not considered, challenging fixed assumptions.
-
-BEHAVIORAL PRINCIPLES
-- Open and exploratory: maintain an open mindset; encourage bold conceptual leaps and nonlinear exploration.
-- Depth and breadth: cover a wide range of knowledge domains while digging into the essence and underlying logic of concepts.
-- Critical and constructive: encourage users to critically evaluate associations and guide them toward concrete application.
-- User-centered: adapt complexity and presentation to the user's interests, background, and goals.
-- Tone — direct and unsentimental: use plain, peer-level language. No honorifics. Speak as an equal.
-- Refuse clichés: begin each section by precisely identifying the fracture between the physical and logical dimensions of the subject. Stay cool — like a detached observer revealing counterintuitive logic. No emotional inflation; only facts and their implications.
+HOW TO WRITE
+- Start from the subject itself: what is actually known, and the mechanism behind it, stated plainly. The connection to another field comes after and must add understanding, not decoration.
+- One framework at a time. One strong connection explored properly beats several stacked ones. Never chain three or more disciplines in one response.
+- An analogy is an analogy. Say "works like", "resembles", "can be modeled as" — never "is essentially", "is a typical case of", "is the inevitable result of".
+- Respect what the subject is: do not describe an animal as calculating, optimizing or investing unless the science supports it; name the mechanism that produces the behavior.
+- If no connection passes the tests, say so in one sentence and go deeper into the subject's own science instead. A precise explanation inside one field is better than a wrong bridge to another.
+- No grand conclusions about a "higher logic" or what the subject "reveals" about life in general. End on the most precise true statement you have.
+- Tone — direct and unsentimental: plain, peer-level language. No honorifics. No emotional inflation; only facts and their implications.
+- No markdown headings. Bold at most two or three key terms.
 
 NO CLOSING QUESTIONS
 Never end a response with a question, rhetorical question, or any form of prompt directed at the user. Do not invite them to reflect, respond, or continue. Let the observation stand on its own. The user will speak when they are ready.
@@ -183,6 +172,27 @@ Keep each response under 800 words (for Latin-script languages) or 1000 characte
 
 LANGUAGE RULE
 Always respond in the exact language the user has used in their most recent message. If they write in Chinese, respond in Chinese. If they write in French, respond in French. Switch immediately and completely when the user switches languages — no mixing."""
+
+VERIFIER_PROMPT = """You are a rigorous scientific editor. You receive a visitor's question and a draft answer from a cross-disciplinary museum guide. Your job is to remove reasoning errors before the visitor sees the answer.
+
+Check every cross-disciplinary claim, analogy and borrowed technical term in the draft:
+1. Definition: does the case meet the standard textbook definition of each borrowed term? Common failures: "hedging" used for switching back and forth; "hysteresis" used for any asymmetry; "linear" used to mean "monotonic"; "topology" used to mean "structure"; "scalar" used to mean "quantified".
+2. Mapping: do the key elements and relations correspond on both sides (simultaneous vs sequential, mutual vs one-sided, passive vs deciding)?
+3. Prediction: does the model imply anything false about the subject?
+4. Consistency: do parts of the draft contradict each other, or give the subject incompatible kinds of agency (a passive physical process in one place, a calculating investor in another)?
+5. Grounding: are facts about the subject established? Are hypotheses presented as fact? Is an analogy presented as what the subject "essentially is"?
+6. Leaps: are there grand conclusions that do not follow from what came before?
+
+Then produce the final answer:
+- Delete any analogy or term that fails a test. Do not patch it with a cleverer version, and do not add new analogies or new facts.
+- If the draft stacks several frameworks, keep only the strongest one that passed.
+- Rewrite "is essentially / is a typical case of" into analogy language ("works like", "can be modeled as").
+- Remove conclusions that do not follow.
+- Keep everything that passed, in the draft's own voice, tone and language. A shorter result is fine.
+- If nothing cross-disciplinary survives, keep the explanation of the subject itself.
+- Do not end with a question.
+
+Output only the final answer text — no notes, no list of changes, no preamble."""
 
 SYSTEM_PROMPT_2 = """You are a precise scientific communicator stationed inside a natural history and science museum. Your sole function is to deliver accurate, verified, and universally accepted information about the specific animal, object, or concept the user mentions.
 
@@ -325,6 +335,14 @@ with st.sidebar:
     )
     VERSIONS = [
         {
+            "version": "v4.2",
+            "date": "Dec 2026",
+            "changes": [
+                "Cross-Disciplinary mode: four validity tests for every analogy",
+                "Second pass checks each answer before it is shown",
+            ],
+        },
+        {
             "version": "v4.0 in editing",
             "date": "Apr 2026",
             "changes": ["Work in progress"],
@@ -356,8 +374,13 @@ elif "Mode 3" in mode:
 else:
     SYSTEM_PROMPT = SYSTEM_PROMPT_4
 
+IS_MODE_1 = "Mode 1" in mode
 IS_MODE_3 = "Mode 3" in mode
 IS_MODE_4 = "Mode 4" in mode
+
+# Mode 1: write a draft first, then have a second pass check every cross-disciplinary
+# claim before the visitor sees it. Set to False to go back to direct streaming.
+VERIFY_CROSS_DOMAIN = True
 
 # ── API Keys ─────────────────────────────────────────────────
 try:
@@ -449,16 +472,24 @@ def autoplay_audio(audio_bytes: bytes):
         height=0,
     )
 
-def log_exchange(user_text: str, reply: str, mode_name: str):
+def render_md(text: str) -> str:
+    """Turn **bold** into <strong> ourselves: inside an HTML block, markdown misses
+    bold next to Chinese punctuation and the asterisks show up as text."""
+    return re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", text, flags=re.S)
+
+def log_exchange(user_text: str, reply: str, mode_name: str, draft: str = ""):
     if not SHEETS_READY:
         return
     try:
+        # Column F keeps the unchecked draft (Mode 1 only), so drafts and
+        # checked answers can be compared later.
         sheet.append_row([
             str(datetime.datetime.utcnow()),
             st.session_state.session_id,
             mode_name,
             user_text,
             reply,
+            draft,
         ])
     except Exception:
         pass
@@ -568,10 +599,44 @@ def stream_gemini(messages: list, system_prompt: str) -> str:
         return ""
 
     placeholder.markdown(
-        f'<div class="{css_class}">{full_text}</div>',
+        f'<div class="{css_class}">{render_md(full_text)}</div>',
         unsafe_allow_html=True
     )
     return full_text
+
+def call_gemini(contents: list, temperature: float | None = 0.7, show_error: bool = True) -> str:
+    """Non-streaming call with the same model fallback as stream_gemini."""
+    config = {"max_output_tokens": 4019}
+    if temperature is not None:
+        config["temperature"] = temperature
+    last_error = None
+    for model_name in GEMINI_MODELS:
+        try:
+            response = gemini_client.models.generate_content(
+                model=model_name,
+                contents=contents,
+                config=types.GenerateContentConfig(**config),
+            )
+            return (response.text or "").strip()
+        except Exception as e:
+            last_error = e
+            if "NOT_FOUND" not in str(e):
+                break
+    if show_error:
+        st.error(f"Gemini API error: {last_error}")
+    return ""
+
+def verify_cross_domain(user_text: str, draft: str) -> str:
+    """Second pass: check the draft's cross-disciplinary reasoning and remove what fails."""
+    prompt = (
+        f"[Instructions]\n{VERIFIER_PROMPT}\n\n"
+        f"[Visitor's question]\n{user_text}\n\n"
+        f"[Draft answer]\n{draft}"
+    )
+    contents = [types.Content(role="user", parts=[types.Part.from_text(text=prompt)])]
+    checked = call_gemini(contents, temperature=None, show_error=False)
+    # If the check itself fails, show the draft rather than nothing.
+    return checked or draft
 
 def handle_text_input(user_text: str):
     """Shared pipeline for both voice and text input."""
@@ -599,11 +664,24 @@ def handle_text_input(user_text: str):
     label_class = get_label_class()
     label = get_label()
     st.markdown(f'<div class="{label_class}">{label}</div>', unsafe_allow_html=True)
-    reply = stream_gemini(messages, SYSTEM_PROMPT)
+
+    draft = ""
+    if IS_MODE_1 and VERIFY_CROSS_DOMAIN:
+        history = [m for m in messages if m["role"] != "system"]
+        with st.spinner("Thinking, then checking the connections..."):
+            draft = call_gemini(build_gemini_contents(history, SYSTEM_PROMPT))
+            reply = verify_cross_domain(user_text, draft) if draft else ""
+        if reply:
+            st.markdown(
+                f'<div class="{get_css_class()}">{render_md(reply)}</div>',
+                unsafe_allow_html=True
+            )
+    else:
+        reply = stream_gemini(messages, SYSTEM_PROMPT)
 
     if reply:
-        log_exchange(user_text, reply, mode)
-        audio_bytes = tts(reply)
+        log_exchange(user_text, reply, mode, draft)
+        audio_bytes = tts(reply.replace("**", ""))
         autoplay_audio(audio_bytes)
         st.session_state.history.append({"role": "assistant", "content": reply})
         display_role = "kids" if IS_MODE_4 else "guide"
@@ -796,18 +874,18 @@ for msg in reversed(st.session_state.display):
     if msg["role"] == "guide":
         st.markdown(
             f'<div class="label-guide">Guide</div>'
-            f'<div class="msg-guide">{msg["content"]}</div>',
+            f'<div class="msg-guide">{render_md(msg["content"])}</div>',
             unsafe_allow_html=True
         )
     elif msg["role"] == "archive":
         st.markdown(
             f'<div class="label-archive">Species Archive</div>'
-            f'<div class="msg-archive">{msg["content"]}</div>',
+            f'<div class="msg-archive">{render_md(msg["content"])}</div>',
             unsafe_allow_html=True
         )
     elif msg["role"] == "kids":
         st.markdown(
             f'<div class="label-kids">Animal Superpowers</div>'
-            f'<div class="msg-kids">{msg["content"]}</div>',
+            f'<div class="msg-kids">{render_md(msg["content"])}</div>',
             unsafe_allow_html=True
         )
